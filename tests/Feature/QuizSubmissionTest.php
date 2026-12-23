@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Enrollment;
 use App\Models\Option;
 use App\Models\Question;
 use App\Models\Quiz;
@@ -22,6 +23,9 @@ class QuizSubmissionTest extends TestCase
 
         $this->student = User::factory()->student()->create();
         $this->quiz = Quiz::factory()->create();
+
+        Enrollment::factory()->for($this->student, 'user')
+            ->for($this->quiz->lesson->chapter->course)->create(['status' => 'active']);
     }
 
     public function test_all_correct_answers_produce_a_score_of_100(): void
