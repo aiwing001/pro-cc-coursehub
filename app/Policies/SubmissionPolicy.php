@@ -15,9 +15,22 @@ class SubmissionPolicy
             return false;
         }
 
-        return Enrollment::where('user_id', $user->id)
+        if (! $quiz->lesson()->whereHas('chapter', function ($query) use ($course) {
+            $query->where('course_id', $course->id);
+        })->exists()) {
+            return false;
+        }
+
+        if (! Enrollment::where('user_id', $user->id)
             ->where('course_id', $course->id)
             ->where('status', 'active')
+            ->exists()) {
+            return false;
+        }
+
+        return ! $quiz->submissions()
+            ->where('user_id', $user->id)
+            ->where('score', '>=', $quiz->passing_score)
             ->exists();
     }
 }
