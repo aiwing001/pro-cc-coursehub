@@ -6,8 +6,9 @@
 /storage/*.key
 /vendor
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
+!.env.*.example
 .phpunit.result.cache
 Homestead.json
 Homestead.yaml
@@ -17,3 +18,10 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
+
+# Personal authentication and MCP settings
+/.mcp.json
+/.codex/config.toml
+/.codex/auth.json
+/.claude/settings.local.json
+/.aws/
