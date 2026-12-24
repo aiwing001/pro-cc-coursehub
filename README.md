@@ -67,9 +67,13 @@ QUEUE_CONNECTION=redis
 
 ## テスト
 
+ローカルではSail経由で実行します。実行前に、テスト環境の`APP_ENV`・`DB_DATABASE`・実接続先の`SELECT DATABASE()`がすべて`testing`であることを確認し、不一致なら停止してください。認証情報は出力しないでください。
+
 ```bash
-php artisan test
+./vendor/bin/sail artisan test
 ```
+
+GitHub Actionsの`Laravel Tests`（`.github/workflows/tests.yml`）は、main向けPull Requestの作成・更新時に自動実行されます。Ubuntuランナー上にPHP 8.2・Node.js 24・MySQL 8.0を準備し、Viteビルドと実接続先DBが`testing`であることの確認後、`php artisan test`で全テストを実行します。DB認証情報はCI専用で、追加のSecretsは不要です。
 
 ## コーディング規約
 

@@ -63,17 +63,7 @@ class CoachCourseController extends Controller
             // ============================================
 
             // コースの基本情報のバリデーション
-            $validated = $request->validate([
-                'title' => ['required', 'string', 'max:255'],
-                'category_id' => ['required', 'exists:categories,id'],
-                'description' => ['required', 'string'],
-                'difficulty' => ['required', 'in:beginner,intermediate,advanced'],
-                'status' => ['required', 'in:draft,published'],
-                'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif', 'max:2048'],
-                'tags' => ['nullable', 'array'],
-                'tags.*' => ['exists:tags,id'],
-                'new_tags' => ['nullable', 'string'], // カンマ区切りで新規タグを指定可能
-            ]);
+            $validated = $this->validateStoreInput($request);
 
             // タイトルの重複チェック（同じコーチ内で）
             $existingCourse = Course::where('user_id', auth()->id())
@@ -92,44 +82,20 @@ class CoachCourseController extends Controller
             // ============================================
 
             // タイトルからスラッグを生成
-            $slug = Str::slug($validated['title']);
-
-            // 空のスラッグ対策（日本語タイトルの場合）
-            if (empty($slug)) {
-                $slug = 'course-' . time();
-            }
-
-            // スラッグの重複チェック
-            $originalSlug = $slug;
-            $slugCount = 1;
-            while (Course::where('slug', $slug)->exists()) {
-                $slug = $originalSlug . '-' . $slugCount;
-                $slugCount++;
-            }
+            $slug = $this->generateUniqueSlug($validated['title']);
 
 
             // ============================================
             // 3. 画像アップロード処理
             // ============================================
 
-            $imagePath = null;
+            $imagePath = $this->uploadImage($request);
 
-            // 画像がアップロードされた場合の処理
-            if ($request->hasFile('image')) {
-                $image = $request->file('image');
-
-                // ファイル名を生成（ユニークにするため timestamp を付与）
-                $fileName = time() . '_' . Str::random(10) . '.' . $image->getClientOriginalExtension();
-
-                // storage/app/public/courses ディレクトリに保存
-                $imagePath = $image->storeAs('courses', $fileName, 'public');
-
-                // 保存に失敗した場合
-                if (!$imagePath) {
-                    return back()->withInput()->withErrors([
-                        'image' => '画像のアップロードに失敗しました。',
-                    ]);
-                }
+            // 保存に失敗した場合
+            if ($imagePath === false) {
+                return back()->withInput()->withErrors([
+                    'image' => '画像のアップロードに失敗しました。',
+                ]);
             }
 
 
@@ -155,35 +121,7 @@ class CoachCourseController extends Controller
             // 5. タグの同期（既存タグ + 新規タグ）
             // ============================================
 
-            // 既存タグのIDリスト
-            $tagIds = $validated['tags'] ?? [];
-
-            // 新規タグが入力されている場合は作成して追加
-            if (!empty($validated['new_tags'])) {
-                $newTagNames = array_map('trim', explode(',', $validated['new_tags']));
-
-                foreach ($newTagNames as $tagName) {
-                    if (empty($tagName)) {
-                        continue;
-                    }
-
-                    // 既存のタグを検索、なければ新規作成
-                    $tag = Tag::firstOrCreate(
-                        ['slug' => Str::slug($tagName)],
-                        ['name' => $tagName]
-                    );
-
-                    // 重複しないようにIDを追加
-                    if (!in_array($tag->id, $tagIds)) {
-                        $tagIds[] = $tag->id;
-                    }
-                }
-            }
-
-            // pivot テーブルを同期
-            if (!empty($tagIds)) {
-                $course->tags()->sync($tagIds);
-            }
+            $this->syncTags($course, $validated);
 
 
             // ============================================
@@ -192,11 +130,7 @@ class CoachCourseController extends Controller
 
             // コース作成時に最初のチャプターを自動生成
             // これにより、コーチがすぐにレッスンを追加できる
-            Chapter::create([
-                'course_id' => $course->id,
-                'title' => 'はじめに',
-                'order' => 1,
-            ]);
+            $this->createInitialChapter($course);
 
 
             // ============================================
@@ -240,6 +174,98 @@ class CoachCourseController extends Controller
                 'error' => 'コースの作成中にエラーが発生しました。もう一度お試しください。',
             ]);
         }
+    }
+
+    private function validateStoreInput(Request $request): array
+    {
+        return $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'category_id' => ['required', 'exists:categories,id'],
+            'description' => ['required', 'string'],
+            'difficulty' => ['required', 'in:beginner,intermediate,advanced'],
+            'status' => ['required', 'in:draft,published'],
+            'image' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif', 'max:2048'],
+            'tags' => ['nullable', 'array'],
+            'tags.*' => ['exists:tags,id'],
+            'new_tags' => ['nullable', 'string'], // カンマ区切りで新規タグを指定可能
+        ]);
+    }
+
+    private function generateUniqueSlug(string $title): string
+    {
+        $slug = Str::slug($title);
+
+        // 空のスラッグ対策（日本語タイトルの場合）
+        if (empty($slug)) {
+            $slug = 'course-' . time();
+        }
+
+        // スラッグの重複チェック
+        $originalSlug = $slug;
+        $slugCount = 1;
+        while (Course::where('slug', $slug)->exists()) {
+            $slug = $originalSlug . '-' . $slugCount;
+            $slugCount++;
+        }
+
+        return $slug;
+    }
+
+    private function uploadImage(Request $request): string|false|null
+    {
+        if (!$request->hasFile('image')) {
+            return null;
+        }
+
+        $image = $request->file('image');
+
+        // ファイル名を生成（ユニークにするため timestamp を付与）
+        $fileName = time() . '_' . Str::random(10) . '.' . $image->getClientOriginalExtension();
+
+        // storage/app/public/courses ディレクトリに保存
+        return $image->storeAs('courses', $fileName, 'public');
+    }
+
+    private function syncTags(Course $course, array $validated): void
+    {
+        // 既存タグのIDリスト
+        $tagIds = $validated['tags'] ?? [];
+
+        // 新規タグが入力されている場合は作成して追加
+        if (!empty($validated['new_tags'])) {
+            $newTagNames = array_map('trim', explode(',', $validated['new_tags']));
+
+            foreach ($newTagNames as $tagName) {
+                if (empty($tagName)) {
+                    continue;
+                }
+
+                // 既存のタグを検索、なければ新規作成
+                $tag = Tag::firstOrCreate(
+                    ['slug' => Str::slug($tagName)],
+                    ['name' => $tagName]
+                );
+
+                // 重複しないようにIDを追加
+                if (!in_array($tag->id, $tagIds)) {
+                    $tagIds[] = $tag->id;
+                }
+            }
+        }
+
+        // pivot テーブルを同期
+        if (!empty($tagIds)) {
+            $course->tags()->sync($tagIds);
+        }
+    }
+
+    private function createInitialChapter(Course $course): void
+    {
+        Chapter::create([
+            'course_id' => $course->id,
+            'title' => 'はじめに',
+            'order' => 1,
+        ]);
     }
 
     public function edit(Course $course)

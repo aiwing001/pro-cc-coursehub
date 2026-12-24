@@ -14,6 +14,19 @@ class QuizController extends Controller
     {
         $this->authorize('view', $course);
 
+        abort_unless($quiz->lesson()->whereHas('chapter', function ($query) use ($course) {
+            $query->where('course_id', $course->id);
+        })->exists(), 404);
+
+        $user = auth()->user();
+
+        if ($user->role === 'student' && $quiz->submissions()
+            ->where('user_id', $user->id)
+            ->where('score', '>=', $quiz->passing_score)
+            ->exists()) {
+            return redirect()->route('courses.quizzes.result', [$course, $quiz]);
+        }
+
         $quiz->load('questions.options');
 
         return view('quizzes.show', compact('course', 'quiz'));
@@ -21,18 +34,21 @@ class QuizController extends Controller
 
     public function submit(Request $request, Course $course, Quiz $quiz)
     {
+        $this->authorize('submit', [Submission::class, $quiz, $course]);
+
         $answers = $request->input('answers', []);
 
         $correctCount = 0;
         foreach ($quiz->questions as $question) {
             $userAnswer = collect($answers)->firstWhere('question_id', $question->id);
-            $selectedOption = Option::find($userAnswer['option_id']);
+            $selectedOption = Option::find($userAnswer['option_id'] ?? null);
             if ($selectedOption && $selectedOption->is_correct) {
                 $correctCount++;
             }
         }
 
-        $score = (int) round($correctCount / $quiz->questions->count() * 100);
+        $questionCount = $quiz->questions->count();
+        $score = $questionCount > 0 ? (int) round($correctCount / $questionCount * 100) : 0;
 
         $submission = Submission::create([
             'user_id' => auth()->id(),
@@ -49,13 +65,26 @@ class QuizController extends Controller
     {
         $this->authorize('view', $course);
 
+        abort_unless($quiz->lesson()->whereHas('chapter', function ($query) use ($course) {
+            $query->where('course_id', $course->id);
+        })->exists(), 404);
+
+        $submissions = $quiz->submissions()
+            ->where('user_id', auth()->id())
+            ->orderByDesc('submitted_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $submission = $submissions->first();
+
+        abort_if($submission === null, 404);
+
+        $hasPassed = $submissions->contains(function ($submission) use ($quiz) {
+            return $submission->score >= $quiz->passing_score;
+        });
+
         $quiz->load('questions.options');
 
-        $submission = Submission::where('user_id', auth()->id())
-            ->where('quiz_id', $quiz->id)
-            ->latest()
-            ->firstOrFail();
-
-        return view('quizzes.result', compact('course', 'quiz', 'submission'));
+        return view('quizzes.result', compact('course', 'quiz', 'submission', 'submissions', 'hasPassed'));
     }
 }
