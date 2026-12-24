@@ -11,7 +11,7 @@ class SubmissionPolicy
 {
     public function submit(User $user, Quiz $quiz, Course $course): bool
     {
-        if ($user->role !== 'student') {
+        if ($user->role !== 'student' || $course->status !== 'published') {
             return false;
         }
 

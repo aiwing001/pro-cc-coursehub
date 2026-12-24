@@ -81,6 +81,30 @@ class QuizRetakeTest extends TestCase
         $this->assertNotNull($submission->submitted_at);
     }
 
+    public function test_active_student_cannot_submit_to_draft_course(): void
+    {
+        $this->course->update(['status' => 'draft']);
+
+        $response = $this->post(route('courses.quizzes.submit', [$this->course, $this->quiz]), [
+            'answers' => $this->correctAnswers,
+        ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('submissions', 0);
+    }
+
+    public function test_active_student_cannot_submit_to_archived_course(): void
+    {
+        $this->course->update(['status' => 'archived']);
+
+        $response = $this->post(route('courses.quizzes.submit', [$this->course, $this->quiz]), [
+            'answers' => $this->correctAnswers,
+        ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('submissions', 0);
+    }
+
     public function test_failed_student_can_retake_multiple_times(): void
     {
         foreach ([1, 2, 3] as $attemptCount) {
